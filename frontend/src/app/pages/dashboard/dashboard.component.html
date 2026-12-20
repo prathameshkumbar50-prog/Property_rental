@@ -1,0 +1,236 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Portfolio Dashboard</h1>
+    <p class="page-subtitle">Real-time occupancy, lease expiry tracking, and maintenance overview from MySQL.</p>
+  </div>
+  <div class="header-controls">
+    <label for="expiryWindow" class="window-label">Expiry window</label>
+    <select id="expiryWindow" class="filter-select" [(ngModel)]="expiryDays" (change)="loadDashboard()">
+      <option [ngValue]="30">Next 30 days</option>
+      <option [ngValue]="60">Next 60 days</option>
+      <option [ngValue]="90">Next 90 days</option>
+      <option [ngValue]="180">Next 180 days</option>
+    </select>
+    <button type="button" class="btn btn-secondary" (click)="loadDashboard()" [disabled]="loading">
+      Refresh
+    </button>
+  </div>
+</div>
+
+<app-alert-banner [message]="errorMessage" type="error" (dismiss)="errorMessage = null"></app-alert-banner>
+
+@if (loading) {
+  <div class="card">
+    <app-loading-state label="Loading live portfolio metrics..."></app-loading-state>
+  </div>
+} @else if (dashboard) {
+  <section class="kpi-grid" aria-label="Key portfolio metrics">
+    <a class="kpi-card card" routerLink="/properties">
+      <span class="kpi-label">Total Properties</span>
+      <span class="kpi-value tabular">{{ dashboard.totalProperties }}</span>
+      <span class="kpi-meta">{{ dashboard.activeProperties }} active</span>
+    </a>
+
+    <a class="kpi-card card" routerLink="/units">
+      <span class="kpi-label">Total Rental Units</span>
+      <span class="kpi-value tabular">{{ dashboard.totalUnits }}</span>
+      <span class="kpi-meta">{{ dashboard.occupancyRate }}% occupancy rate</span>
+    </a>
+
+    <a class="kpi-card card accent-info" routerLink="/units">
+      <span class="kpi-label">Occupied Units</span>
+      <span class="kpi-value tabular">{{ dashboard.occupiedUnits }}</span>
+      <span class="kpi-meta">Backed by active leases</span>
+    </a>
+
+    <a class="kpi-card card accent-success" routerLink="/units">
+      <span class="kpi-label">Vacant Units</span>
+      <span class="kpi-value tabular">{{ dashboard.vacantUnits }}</span>
+      <span class="kpi-meta">Available for leasing</span>
+    </a>
+
+    <a class="kpi-card card" routerLink="/leases">
+      <span class="kpi-label">Active Leases</span>
+      <span class="kpi-value tabular">{{ dashboard.activeLeases }}</span>
+      <span class="kpi-meta">Currently in force</span>
+    </a>
+
+    <a class="kpi-card card accent-warning" routerLink="/leases">
+      <span class="kpi-label">Expiring Soon</span>
+      <span class="kpi-value tabular">{{ dashboard.expiringSoonCount }}</span>
+      <span class="kpi-meta">Within {{ dashboard.expiryWindowDays }} days</span>
+    </a>
+  </section>
+
+  <section class="dashboard-split">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Unit Occupancy Breakdown</h2>
+          <p class="cell-secondary">Distribution across occupied, vacant, and inactive inventory</p>
+        </div>
+        <a routerLink="/units" class="link-sm">Manage Units →</a>
+      </div>
+      <div class="card-body">
+        @if (dashboard.totalUnits === 0) {
+          <app-empty-state title="No rental units yet" message="Add a property and rental units to see occupancy metrics."></app-empty-state>
+        } @else {
+          <div class="progress-stack" role="img" [attr.aria-label]="'Occupancy: ' + dashboard.occupancyRate + '% occupied'">
+            <div class="seg-occupied" [style.width.%]="getBarWidth(dashboard.occupiedUnits, dashboard.totalUnits)"></div>
+            <div class="seg-vacant" [style.width.%]="getBarWidth(dashboard.vacantUnits, dashboard.totalUnits)"></div>
+            <div class="seg-inactive" [style.width.%]="getBarWidth(dashboard.inactiveUnits, dashboard.totalUnits)"></div>
+          </div>
+
+          <div class="stat-rows">
+            <div class="stat-row">
+              <span class="stat-dot dot-occupied"></span>
+              <span class="stat-name">Occupied</span>
+              <span class="stat-count tabular">{{ dashboard.occupiedUnits }}</span>
+              <span class="stat-pct tabular">{{ getBarWidth(dashboard.occupiedUnits, dashboard.totalUnits) }}%</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-dot dot-vacant"></span>
+              <span class="stat-name">Vacant</span>
+              <span class="stat-count tabular">{{ dashboard.vacantUnits }}</span>
+              <span class="stat-pct tabular">{{ getBarWidth(dashboard.vacantUnits, dashboard.totalUnits) }}%</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-dot dot-inactive"></span>
+              <span class="stat-name">Inactive</span>
+              <span class="stat-count tabular">{{ dashboard.inactiveUnits }}</span>
+              <span class="stat-pct tabular">{{ getBarWidth(dashboard.inactiveUnits, dashboard.totalUnits) }}%</span>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Maintenance Request Summary</h2>
+          <p class="cell-secondary">{{ dashboard.maintenanceSummary.total }} total requests tracked</p>
+        </div>
+        <a routerLink="/maintenance-requests" class="link-sm">Open Queue →</a>
+      </div>
+      <div class="card-body">
+        <div class="maint-tiles">
+          <div class="maint-tile tile-open">
+            <span class="maint-num tabular">{{ dashboard.maintenanceSummary.open }}</span>
+            <span class="maint-lbl">Open</span>
+          </div>
+          <div class="maint-tile tile-assigned">
+            <span class="maint-num tabular">{{ dashboard.maintenanceSummary.assigned }}</span>
+            <span class="maint-lbl">Assigned</span>
+          </div>
+          <div class="maint-tile tile-progress">
+            <span class="maint-num tabular">{{ dashboard.maintenanceSummary.inProgress }}</span>
+            <span class="maint-lbl">In Progress</span>
+          </div>
+          <div class="maint-tile tile-resolved">
+            <span class="maint-num tabular">{{ dashboard.maintenanceSummary.resolved }}</span>
+            <span class="maint-lbl">Resolved</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="dashboard-tables">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Upcoming Lease Expiries</h2>
+          <p class="cell-secondary">Active leases ending within the next {{ dashboard.expiryWindowDays }} days</p>
+        </div>
+        <a routerLink="/leases" class="link-sm">View All Leases →</a>
+      </div>
+      @if (dashboard.expiringSoonLeases.length === 0) {
+        <app-empty-state
+          title="No leases expiring soon"
+          [message]="'There are no active leases ending within the next ' + dashboard.expiryWindowDays + ' days.'"
+        ></app-empty-state>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Unit</th>
+                <th scope="col">Tenant</th>
+                <th scope="col">End Date</th>
+                <th scope="col" class="text-right">Monthly Rent</th>
+                <th scope="col" class="text-right">Remaining</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (lease of dashboard.expiringSoonLeases; track lease.leaseId) {
+                <tr>
+                  <td>
+                    <div class="cell-primary">{{ lease.unitNumber }}</div>
+                    <div class="cell-secondary">{{ lease.propertyName }}</div>
+                  </td>
+                  <td>
+                    <div>{{ lease.tenantName }}</div>
+                    <div class="cell-secondary">{{ lease.tenantCode }}</div>
+                  </td>
+                  <td class="tabular">{{ lease.endDate | date:'mediumDate' }}</td>
+                  <td class="text-right tabular">{{ lease.monthlyRent | currency:'INR':'symbol':'1.0-0' }}</td>
+                  <td class="text-right">
+                    <span class="expiry-pill tabular" [class.is-urgent]="(lease.daysUntilExpiry ?? 99) <= 15">
+                      {{ lease.daysUntilExpiry === 0 ? 'Today' : (lease.daysUntilExpiry + 'd left') }}
+                    </span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Recent Maintenance Requests</h2>
+          <p class="cell-secondary">Latest 5 reported issues</p>
+        </div>
+        <a routerLink="/maintenance-requests" class="link-sm">View All →</a>
+      </div>
+      @if (dashboard.recentMaintenanceRequests.length === 0) {
+        <app-empty-state
+          title="No maintenance requests"
+          message="Submitted tenant maintenance requests will appear here."
+        ></app-empty-state>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Issue</th>
+                <th scope="col">Unit</th>
+                <th scope="col">Priority</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (req of dashboard.recentMaintenanceRequests; track req.requestId) {
+                <tr>
+                  <td>
+                    <div class="cell-primary">{{ req.issueCategory }}</div>
+                    <div class="cell-secondary">{{ req.tenantName }} · {{ req.requestDate | date:'mediumDate' }}</div>
+                  </td>
+                  <td>
+                    <div>{{ req.unitNumber }}</div>
+                    <div class="cell-secondary">{{ req.propertyName }}</div>
+                  </td>
+                  <td><app-status-badge [value]="req.priority"></app-status-badge></td>
+                  <td><app-status-badge [value]="req.status"></app-status-badge></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </section>
+}

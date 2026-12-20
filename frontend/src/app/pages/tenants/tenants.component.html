@@ -1,0 +1,223 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Tenants</h1>
+    <p class="page-subtitle">Tenant directory, contact information, and complete lease history records.</p>
+  </div>
+  <button type="button" class="btn btn-primary" (click)="openCreate()">+ Register Tenant</button>
+</div>
+
+<app-alert-banner [message]="successMessage" type="success" (dismiss)="successMessage = null"></app-alert-banner>
+<app-alert-banner [message]="errorMessage" type="error" (dismiss)="errorMessage = null"></app-alert-banner>
+
+<div class="card">
+  <div class="toolbar">
+    <div class="search-box">
+      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <input
+        type="search"
+        placeholder="Search by code, name, email, or phone..."
+        aria-label="Search tenants"
+        [(ngModel)]="searchTerm"
+        (keyup.enter)="loadTenants()"
+      >
+    </div>
+
+    <button type="button" class="btn btn-secondary" (click)="loadTenants()">Search</button>
+    <span class="toolbar-count tabular">{{ tenants.length }} tenants</span>
+  </div>
+
+  @if (loading) {
+    <app-loading-state label="Loading tenant directory..."></app-loading-state>
+  } @else if (tenants.length === 0) {
+    <app-empty-state
+      title="No tenants found"
+      message="Register a tenant to begin assigning rental leases."
+    ></app-empty-state>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Code</th>
+            <th scope="col">Full Name</th>
+            <th scope="col">Phone</th>
+            <th scope="col">Email</th>
+            <th scope="col" class="text-right">Leases</th>
+            <th scope="col" class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (tenant of tenants; track tenant.tenantId) {
+            <tr>
+              <td><span class="code-pill">{{ tenant.tenantCode }}</span></td>
+              <td>
+                <div class="cell-primary">{{ tenant.fullName }}</div>
+                <div class="cell-secondary">{{ tenant.currentAddress }}</div>
+              </td>
+              <td class="tabular">{{ tenant.phone }}</td>
+              <td>{{ tenant.email }}</td>
+              <td class="text-right tabular">{{ tenant.leaseCount }}</td>
+              <td>
+                <div class="actions-cell">
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="viewDetails(tenant)">View</button>
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="openEdit(tenant)">Edit</button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost-danger btn-sm"
+                    [disabled]="tenant.hasLeaseHistory"
+                    [title]="tenant.hasLeaseHistory ? 'Tenants with lease history cannot be deleted' : 'Delete tenant'"
+                    (click)="promptDelete(tenant)"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+<app-modal-shell
+  [open]="formOpen"
+  [title]="editingTenant ? 'Edit Tenant' : 'Register Tenant'"
+  (close)="closeForm()"
+>
+  @if (modalError) {
+    <div class="inline-error" role="alert">{{ modalError }}</div>
+  }
+
+  <form [formGroup]="tenantForm" (ngSubmit)="submitForm()" novalidate>
+    <div class="form-grid">
+      <div class="form-field">
+        <label for="tenantCode">Tenant Code <span class="req">*</span></label>
+        <input id="tenantCode" type="text" formControlName="tenantCode" placeholder="e.g., TEN-001" [class.is-invalid]="hasError('tenantCode')">
+        @if (hasError('tenantCode')) {
+          <span class="field-error">Tenant code is required (max 30 chars).</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="fullName">Full Name <span class="req">*</span></label>
+        <input id="fullName" type="text" formControlName="fullName" placeholder="e.g., Rahul Sharma" [class.is-invalid]="hasError('fullName')">
+        @if (hasError('fullName')) {
+          <span class="field-error">Full name must be 2–120 characters.</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="phone">Phone <span class="req">*</span></label>
+        <input id="phone" type="tel" formControlName="phone" placeholder="+91 9876543210" [class.is-invalid]="hasError('phone')">
+        @if (hasError('phone')) {
+          <span class="field-error">Enter a valid phone number (7–25 chars).</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="email">Email <span class="req">*</span></label>
+        <input id="email" type="email" formControlName="email" placeholder="rahul@example.com" [class.is-invalid]="hasError('email')">
+        @if (hasError('email')) {
+          <span class="field-error">Enter a valid email address.</span>
+        }
+      </div>
+
+      <div class="form-field full-width">
+        <label for="currentAddress">Current Address <span class="req">*</span></label>
+        <textarea id="currentAddress" formControlName="currentAddress" placeholder="Full residential address" [class.is-invalid]="hasError('currentAddress')"></textarea>
+        @if (hasError('currentAddress')) {
+          <span class="field-error">Current address is required (max 255 chars).</span>
+        }
+      </div>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="closeForm()" [disabled]="saving">Cancel</button>
+      <button type="submit" class="btn btn-primary" [disabled]="saving">
+        {{ saving ? 'Saving...' : (editingTenant ? 'Save Changes' : 'Register Tenant') }}
+      </button>
+    </div>
+  </form>
+</app-modal-shell>
+
+<app-modal-shell
+  [open]="detailsOpen"
+  [title]="selectedTenant ? selectedTenant.fullName : 'Tenant Details'"
+  size="wide"
+  (close)="detailsOpen = false"
+>
+  @if (selectedTenant) {
+    <div class="detail-grid">
+      <div class="detail-item">
+        <span class="detail-label">Tenant Code</span>
+        <span class="detail-value">{{ selectedTenant.tenantCode }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Phone</span>
+        <span class="detail-value tabular">{{ selectedTenant.phone }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Email</span>
+        <span class="detail-value">{{ selectedTenant.email }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Total Leases</span>
+        <span class="detail-value tabular">{{ selectedTenant.leaseCount }}</span>
+      </div>
+      <div class="detail-item full-width">
+        <span class="detail-label">Current Address</span>
+        <span class="detail-value">{{ selectedTenant.currentAddress }}</span>
+      </div>
+    </div>
+
+    <div class="sub-section">
+      <h3 class="sub-section-title">Lease History ({{ tenantLeases.length }})</h3>
+      @if (loadingLeases) {
+        <app-loading-state label="Loading lease history..."></app-loading-state>
+      } @else if (tenantLeases.length === 0) {
+        <p class="cell-secondary">No leases have been recorded for this tenant yet.</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Unit</th>
+                <th scope="col">Start Date</th>
+                <th scope="col">End Date</th>
+                <th scope="col" class="text-right">Monthly Rent</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (lease of tenantLeases; track lease.leaseId) {
+                <tr>
+                  <td>
+                    <div class="cell-primary">{{ lease.unitNumber }}</div>
+                    <div class="cell-secondary">{{ lease.propertyName }}</div>
+                  </td>
+                  <td class="tabular">{{ lease.startDate | date:'mediumDate' }}</td>
+                  <td class="tabular">{{ lease.endDate | date:'mediumDate' }}</td>
+                  <td class="text-right tabular">{{ lease.monthlyRent | currency:'INR':'symbol':'1.0-0' }}</td>
+                  <td><app-status-badge [value]="lease.leaseStatus"></app-status-badge></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  }
+</app-modal-shell>
+
+<app-confirm-dialog
+  [open]="confirmOpen"
+  title="Delete Tenant"
+  [message]="'Permanently delete tenant ' + (targetTenant?.fullName ?? '') + '? Tenants with lease history are protected from deletion.'"
+  confirmLabel="Delete Tenant"
+  [busy]="deleting"
+  (confirm)="confirmDelete()"
+  (cancel)="confirmOpen = false"
+></app-confirm-dialog>

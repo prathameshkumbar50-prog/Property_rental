@@ -1,0 +1,29 @@
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# Java / Maven
+backend/target/
+backend/*.log
+backend/.env
+
+# Node / Angular
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+frontend/out-tsc/
+frontend/*.log
+frontend/.env
+
+# Local environment overrides / secrets
+.env
+.env.local
+*.local.properties
+application-local.properties
+application-local.yml

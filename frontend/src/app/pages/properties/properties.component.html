@@ -1,0 +1,248 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Properties</h1>
+    <p class="page-subtitle">Manage residential and commercial buildings, managers, and active status.</p>
+  </div>
+  <button type="button" class="btn btn-primary" (click)="openCreate()">+ Add Property</button>
+</div>
+
+<app-alert-banner [message]="successMessage" type="success" (dismiss)="successMessage = null"></app-alert-banner>
+<app-alert-banner [message]="errorMessage" type="error" (dismiss)="errorMessage = null"></app-alert-banner>
+
+<div class="card">
+  <div class="toolbar">
+    <div class="search-box">
+      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <input
+        type="search"
+        placeholder="Search by code, name, city, or manager..."
+        aria-label="Search properties"
+        [(ngModel)]="searchTerm"
+        (keyup.enter)="loadProperties()"
+      >
+    </div>
+
+    <select class="filter-select" aria-label="Filter by status" [(ngModel)]="activeFilter" (change)="loadProperties()">
+      <option value="ALL">All Statuses</option>
+      <option value="ACTIVE">Active Only</option>
+      <option value="INACTIVE">Inactive Only</option>
+    </select>
+
+    <button type="button" class="btn btn-secondary" (click)="loadProperties()">Search</button>
+    <span class="toolbar-count tabular">{{ properties.length }} properties</span>
+  </div>
+
+  @if (loading) {
+    <app-loading-state label="Loading properties..."></app-loading-state>
+  } @else if (properties.length === 0) {
+    <app-empty-state
+      title="No properties found"
+      message="Create your first property or adjust your search criteria."
+    ></app-empty-state>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Code</th>
+            <th scope="col">Property</th>
+            <th scope="col">Type</th>
+            <th scope="col">City</th>
+            <th scope="col">Manager</th>
+            <th scope="col" class="text-right">Units</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (prop of properties; track prop.propertyId) {
+            <tr>
+              <td><span class="code-pill">{{ prop.propertyCode }}</span></td>
+              <td>
+                <div class="cell-primary">{{ prop.propertyName }}</div>
+                <div class="cell-secondary">{{ prop.address }}</div>
+              </td>
+              <td><app-status-badge [value]="prop.propertyType"></app-status-badge></td>
+              <td>{{ prop.city }}</td>
+              <td>{{ prop.managerName }}</td>
+              <td class="text-right tabular">{{ prop.unitCount }}</td>
+              <td><app-status-badge [value]="prop.active ? 'ACTIVE' : 'INACTIVE'"></app-status-badge></td>
+              <td>
+                <div class="actions-cell">
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="viewDetails(prop)">View</button>
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="openEdit(prop)">Edit</button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost-danger btn-sm"
+                    [disabled]="prop.hasActiveLease"
+                    [title]="prop.hasActiveLease ? 'Cannot deactivate/delete while active leases exist' : (prop.unitCount > 0 ? 'Deactivate property' : 'Delete property')"
+                    (click)="promptDelete(prop)"
+                  >
+                    {{ prop.unitCount > 0 ? 'Deactivate' : 'Delete' }}
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+<app-modal-shell
+  [open]="formOpen"
+  [title]="editingProperty ? 'Edit Property' : 'Add Property'"
+  (close)="closeForm()"
+>
+  @if (modalError) {
+    <div class="inline-error" role="alert">{{ modalError }}</div>
+  }
+
+  <form [formGroup]="propertyForm" (ngSubmit)="submitForm()" novalidate>
+    <div class="form-grid">
+      <div class="form-field">
+        <label for="propertyCode">Property Code <span class="req">*</span></label>
+        <input id="propertyCode" type="text" formControlName="propertyCode" placeholder="e.g., PROP-101" [class.is-invalid]="hasError('propertyCode')">
+        @if (hasError('propertyCode')) {
+          <span class="field-error">Property code is required (max 30 chars).</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="propertyType">Property Type <span class="req">*</span></label>
+        <select id="propertyType" formControlName="propertyType" [class.is-invalid]="hasError('propertyType')">
+          @for (t of propertyTypes; track t) {
+            <option [value]="t">{{ t | titlecase }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="form-field full-width">
+        <label for="propertyName">Property Name <span class="req">*</span></label>
+        <input id="propertyName" type="text" formControlName="propertyName" placeholder="e.g., Greenwood Residency" [class.is-invalid]="hasError('propertyName')">
+        @if (hasError('propertyName')) {
+          <span class="field-error">Property name is required (max 120 chars).</span>
+        }
+      </div>
+
+      <div class="form-field full-width">
+        <label for="address">Street Address <span class="req">*</span></label>
+        <input id="address" type="text" formControlName="address" placeholder="e.g., 42 MG Road" [class.is-invalid]="hasError('address')">
+        @if (hasError('address')) {
+          <span class="field-error">Address is required (max 255 chars).</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="city">City <span class="req">*</span></label>
+        <input id="city" type="text" formControlName="city" placeholder="e.g., Bengaluru" [class.is-invalid]="hasError('city')">
+        @if (hasError('city')) {
+          <span class="field-error">City is required (max 100 chars).</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="managerName">Manager Name <span class="req">*</span></label>
+        <input id="managerName" type="text" formControlName="managerName" placeholder="e.g., Anita Rao" [class.is-invalid]="hasError('managerName')">
+        @if (hasError('managerName')) {
+          <span class="field-error">Manager name is required (max 100 chars).</span>
+        }
+      </div>
+
+      <div class="form-field full-width">
+        <div class="checkbox-row">
+          <input id="propActive" type="checkbox" formControlName="active">
+          <label for="propActive">Property is active and open for unit management &amp; leasing</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="closeForm()" [disabled]="saving">Cancel</button>
+      <button type="submit" class="btn btn-primary" [disabled]="saving">
+        {{ saving ? 'Saving...' : (editingProperty ? 'Save Changes' : 'Create Property') }}
+      </button>
+    </div>
+  </form>
+</app-modal-shell>
+
+<app-modal-shell
+  [open]="detailsOpen"
+  [title]="selectedProperty ? selectedProperty.propertyName : 'Property Details'"
+  size="wide"
+  (close)="detailsOpen = false"
+>
+  @if (selectedProperty) {
+    <div class="detail-grid">
+      <div class="detail-item">
+        <span class="detail-label">Property Code</span>
+        <span class="detail-value">{{ selectedProperty.propertyCode }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Status</span>
+        <span class="detail-value"><app-status-badge [value]="selectedProperty.active ? 'ACTIVE' : 'INACTIVE'"></app-status-badge></span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Type</span>
+        <span class="detail-value"><app-status-badge [value]="selectedProperty.propertyType"></app-status-badge></span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Manager</span>
+        <span class="detail-value">{{ selectedProperty.managerName }}</span>
+      </div>
+      <div class="detail-item full-width">
+        <span class="detail-label">Address</span>
+        <span class="detail-value">{{ selectedProperty.address }}, {{ selectedProperty.city }}</span>
+      </div>
+    </div>
+
+    <div class="sub-section">
+      <h3 class="sub-section-title">Rental Units ({{ propertyUnits.length }})</h3>
+      @if (loadingUnits) {
+        <app-loading-state label="Loading units..."></app-loading-state>
+      } @else if (propertyUnits.length === 0) {
+        <p class="cell-secondary">No rental units have been registered under this property yet.</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Unit #</th>
+                <th scope="col">Floor</th>
+                <th scope="col">Bedrooms</th>
+                <th scope="col" class="text-right">Monthly Rent</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (u of propertyUnits; track u.unitId) {
+                <tr>
+                  <td class="cell-primary">{{ u.unitNumber }}</td>
+                  <td class="tabular">{{ u.floor }}</td>
+                  <td class="tabular">{{ u.bedrooms }}</td>
+                  <td class="text-right tabular">{{ u.monthlyRent | currency:'INR':'symbol':'1.0-0' }}</td>
+                  <td><app-status-badge [value]="u.unitStatus"></app-status-badge></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  }
+</app-modal-shell>
+
+<app-confirm-dialog
+  [open]="confirmOpen"
+  [title]="targetProperty && targetProperty.unitCount > 0 ? 'Deactivate Property' : 'Delete Property'"
+  [message]="targetProperty && targetProperty.unitCount > 0
+    ? 'Property ' + targetProperty.propertyName + ' has ' + targetProperty.unitCount + ' rental unit(s), so it will be deactivated instead of hard-deleted.'
+    : 'Permanently delete property ' + (targetProperty?.propertyName ?? '') + '? This action cannot be undone.'"
+  [confirmLabel]="targetProperty && targetProperty.unitCount > 0 ? 'Deactivate' : 'Delete'"
+  [busy]="deleting"
+  (confirm)="confirmDelete()"
+  (cancel)="confirmOpen = false"
+></app-confirm-dialog>

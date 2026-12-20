@@ -1,0 +1,264 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Maintenance Requests</h1>
+    <p class="page-subtitle">Track tenant issues through Open, Assigned, In Progress, and Resolved states.</p>
+  </div>
+  <button
+    type="button"
+    class="btn btn-primary"
+    (click)="openCreate()"
+    [disabled]="units.length === 0 || tenants.length === 0"
+  >
+    + New Request
+  </button>
+</div>
+
+<app-alert-banner [message]="successMessage" type="success" (dismiss)="successMessage = null"></app-alert-banner>
+<app-alert-banner [message]="errorMessage" type="error" (dismiss)="errorMessage = null"></app-alert-banner>
+
+<div class="card">
+  <div class="toolbar">
+    <select class="filter-select" aria-label="Filter by status" [(ngModel)]="statusFilter" (change)="loadRequests()">
+      <option value="">All Statuses</option>
+      @for (s of statuses; track s) {
+        <option [value]="s">{{ formatStatusLabel(s) }}</option>
+      }
+    </select>
+
+    <select class="filter-select" aria-label="Filter by priority" [(ngModel)]="priorityFilter" (change)="loadRequests()">
+      <option value="">All Priorities</option>
+      @for (p of priorities; track p) {
+        <option [value]="p">{{ p | titlecase }}</option>
+      }
+    </select>
+
+    <span class="toolbar-count tabular">{{ requests.length }} requests</span>
+  </div>
+
+  @if (loading) {
+    <app-loading-state label="Loading maintenance requests..."></app-loading-state>
+  } @else if (requests.length === 0) {
+    <app-empty-state
+      title="No maintenance requests found"
+      message="Submit a request to log a repair issue for a rental unit."
+    ></app-empty-state>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">ID</th>
+            <th scope="col">Category &amp; Issue</th>
+            <th scope="col">Unit / Property</th>
+            <th scope="col">Tenant</th>
+            <th scope="col">Date</th>
+            <th scope="col">Priority</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (req of requests; track req.requestId) {
+            <tr>
+              <td class="tabular"><span class="code-pill">#{{ req.requestId }}</span></td>
+              <td>
+                <div class="cell-primary">{{ req.issueCategory }}</div>
+                <div class="cell-secondary issue-snippet">{{ req.description }}</div>
+              </td>
+              <td>
+                <div class="cell-primary">{{ req.unitNumber }}</div>
+                <div class="cell-secondary">{{ req.propertyName }}</div>
+              </td>
+              <td>
+                <div>{{ req.tenantName }}</div>
+                <div class="cell-secondary">{{ req.tenantCode }}</div>
+              </td>
+              <td class="tabular">{{ req.requestDate | date:'mediumDate' }}</td>
+              <td><app-status-badge [value]="req.priority"></app-status-badge></td>
+              <td><app-status-badge [value]="req.status"></app-status-badge></td>
+              <td>
+                <div class="actions-cell">
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="viewDetails(req)">View</button>
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="openEdit(req)">Update</button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost-danger btn-sm"
+                    [disabled]="req.status !== 'OPEN'"
+                    [title]="req.status !== 'OPEN' ? 'Only OPEN requests can be deleted' : 'Delete request'"
+                    (click)="promptDelete(req)"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+<app-modal-shell
+  [open]="formOpen"
+  [title]="editingRequest ? 'Update Maintenance Request #' + editingRequest.requestId : 'New Maintenance Request'"
+  (close)="closeForm()"
+>
+  @if (modalError) {
+    <div class="inline-error" role="alert">{{ modalError }}</div>
+  }
+
+  <div class="workflow-strip" aria-label="Maintenance workflow">
+    <span class="wf-step" [class.is-current]="maintenanceForm.get('status')?.value === 'OPEN'">Open</span>
+    <span class="wf-arrow">→</span>
+    <span class="wf-step" [class.is-current]="maintenanceForm.get('status')?.value === 'ASSIGNED'">Assigned</span>
+    <span class="wf-arrow">→</span>
+    <span class="wf-step" [class.is-current]="maintenanceForm.get('status')?.value === 'IN_PROGRESS'">In Progress</span>
+    <span class="wf-arrow">→</span>
+    <span class="wf-step" [class.is-current]="maintenanceForm.get('status')?.value === 'RESOLVED'">Resolved</span>
+  </div>
+
+  <form [formGroup]="maintenanceForm" (ngSubmit)="submitForm()" novalidate>
+    <div class="form-grid">
+      <div class="form-field">
+        <label for="maintUnit">Rental Unit <span class="req">*</span></label>
+        <select id="maintUnit" formControlName="unitId" [class.is-invalid]="hasError('unitId')">
+          <option [ngValue]="null" disabled>Select unit</option>
+          @for (u of units; track u.unitId) {
+            <option [ngValue]="u.unitId">{{ u.propertyName }} — {{ u.unitNumber }}</option>
+          }
+        </select>
+        @if (hasError('unitId')) {
+          <span class="field-error">Rental unit is required.</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="maintTenant">Tenant <span class="req">*</span></label>
+        <select id="maintTenant" formControlName="tenantId" [class.is-invalid]="hasError('tenantId')">
+          <option [ngValue]="null" disabled>Select tenant</option>
+          @for (t of tenants; track t.tenantId) {
+            <option [ngValue]="t.tenantId">{{ t.tenantCode }} — {{ t.fullName }}</option>
+          }
+        </select>
+        @if (hasError('tenantId')) {
+          <span class="field-error">Tenant is required.</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="issueCategory">Issue Category <span class="req">*</span></label>
+        <select id="issueCategory" formControlName="issueCategory" [class.is-invalid]="hasError('issueCategory')">
+          @for (cat of categories; track cat) {
+            <option [value]="cat">{{ cat }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="form-field">
+        <label for="priority">Priority <span class="req">*</span></label>
+        <select id="priority" formControlName="priority">
+          @for (p of priorities; track p) {
+            <option [value]="p">{{ p | titlecase }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="form-field">
+        <label for="requestDate">Request Date</label>
+        <input id="requestDate" type="date" formControlName="requestDate">
+      </div>
+
+      <div class="form-field">
+        <label for="maintStatus">Status <span class="req">*</span></label>
+        <select id="maintStatus" formControlName="status">
+          @for (st of availableStatuses; track st) {
+            <option [value]="st">{{ formatStatusLabel(st) }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="form-field full-width">
+        <label for="description">Description <span class="req">*</span></label>
+        <textarea id="description" formControlName="description" placeholder="Describe the maintenance issue in detail..." [class.is-invalid]="hasError('description')"></textarea>
+        @if (hasError('description')) {
+          <span class="field-error">Description is required (max 1000 chars).</span>
+        }
+      </div>
+
+      <div class="form-field full-width">
+        <label for="resolutionNotes">
+          Resolution Notes @if (notesRequired) { <span class="req">*</span> }
+        </label>
+        <textarea
+          id="resolutionNotes"
+          formControlName="resolutionNotes"
+          placeholder="Add technician notes or summary of how the issue was resolved..."
+        ></textarea>
+        @if (notesRequired) {
+          <span class="field-hint">Required when marking the request as Resolved.</span>
+        }
+      </div>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="closeForm()" [disabled]="saving">Cancel</button>
+      <button type="submit" class="btn btn-primary" [disabled]="saving">
+        {{ saving ? 'Saving...' : (editingRequest ? 'Save Update' : 'Submit Request') }}
+      </button>
+    </div>
+  </form>
+</app-modal-shell>
+
+<app-modal-shell
+  [open]="detailsOpen"
+  [title]="selectedRequest ? 'Request #' + selectedRequest.requestId : 'Maintenance Request Details'"
+  (close)="detailsOpen = false"
+>
+  @if (selectedRequest) {
+    <div class="detail-grid">
+      <div class="detail-item">
+        <span class="detail-label">Status</span>
+        <span class="detail-value"><app-status-badge [value]="selectedRequest.status"></app-status-badge></span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Priority</span>
+        <span class="detail-value"><app-status-badge [value]="selectedRequest.priority"></app-status-badge></span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Category</span>
+        <span class="detail-value">{{ selectedRequest.issueCategory }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Request Date</span>
+        <span class="detail-value tabular">{{ selectedRequest.requestDate | date:'mediumDate' }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Rental Unit</span>
+        <span class="detail-value">{{ selectedRequest.unitNumber }} — {{ selectedRequest.propertyName }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Tenant</span>
+        <span class="detail-value">{{ selectedRequest.tenantName }} ({{ selectedRequest.tenantCode }})</span>
+      </div>
+      <div class="detail-item full-width">
+        <span class="detail-label">Description</span>
+        <span class="detail-value">{{ selectedRequest.description }}</span>
+      </div>
+      <div class="detail-item full-width">
+        <span class="detail-label">Resolution Notes</span>
+        <span class="detail-value">{{ selectedRequest.resolutionNotes || 'No resolution notes recorded yet.' }}</span>
+      </div>
+    </div>
+  }
+</app-modal-shell>
+
+<app-confirm-dialog
+  [open]="confirmOpen"
+  title="Delete Maintenance Request"
+  [message]="'Permanently delete Open maintenance request #' + (targetRequest?.requestId ?? '') + '?'"
+  confirmLabel="Delete Request"
+  [busy]="deleting"
+  (confirm)="confirmDelete()"
+  (cancel)="confirmOpen = false"
+></app-confirm-dialog>

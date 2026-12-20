@@ -1,0 +1,236 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Rental Units</h1>
+    <p class="page-subtitle">Track individual apartments, suites, rents, and real-time Occupied / Vacant status.</p>
+  </div>
+  <button type="button" class="btn btn-primary" (click)="openCreate()" [disabled]="activeProperties.length === 0">
+    + Add Unit
+  </button>
+</div>
+
+<app-alert-banner [message]="successMessage" type="success" (dismiss)="successMessage = null"></app-alert-banner>
+<app-alert-banner [message]="errorMessage" type="error" (dismiss)="errorMessage = null"></app-alert-banner>
+
+<div class="card">
+  <div class="toolbar">
+    <div class="search-box">
+      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      </svg>
+      <input
+        type="search"
+        placeholder="Search by unit number or property..."
+        aria-label="Search rental units"
+        [(ngModel)]="searchTerm"
+        (keyup.enter)="loadUnits()"
+      >
+    </div>
+
+    <select class="filter-select" aria-label="Filter by property" [(ngModel)]="propertyFilter" (change)="loadUnits()">
+      <option [ngValue]="null">All Properties</option>
+      @for (p of properties; track p.propertyId) {
+        <option [ngValue]="p.propertyId">{{ p.propertyName }}</option>
+      }
+    </select>
+
+    <select class="filter-select" aria-label="Filter by unit status" [(ngModel)]="statusFilter" (change)="loadUnits()">
+      <option value="">All Statuses</option>
+      @for (s of unitStatuses; track s) {
+          <option [value]="s">{{ s | titlecase }}</option>      }
+    </select>
+
+    <button type="button" class="btn btn-secondary" (click)="loadUnits()">Filter</button>
+    <span class="toolbar-count tabular">{{ units.length }} units</span>
+  </div>
+
+  @if (loading) {
+    <app-loading-state label="Loading rental units..."></app-loading-state>
+  } @else if (units.length === 0) {
+    <app-empty-state
+      title="No rental units found"
+      message="Add rental units under an active property to start creating leases."
+    ></app-empty-state>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Unit #</th>
+            <th scope="col">Property</th>
+            <th scope="col" class="text-right">Floor</th>
+            <th scope="col" class="text-right">Bedrooms</th>
+            <th scope="col" class="text-right">Monthly Rent</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (unit of units; track unit.unitId) {
+            <tr>
+              <td><span class="code-pill">{{ unit.unitNumber }}</span></td>
+              <td>
+                <div class="cell-primary">{{ unit.propertyName }}</div>
+                <div class="cell-secondary">{{ unit.propertyCode }}</div>
+              </td>
+              <td class="text-right tabular">{{ unit.floor }}</td>
+              <td class="text-right tabular">{{ unit.bedrooms }}</td>
+              <td class="text-right tabular">{{ unit.monthlyRent | currency:'INR':'symbol':'1.0-0' }}</td>
+              <td><app-status-badge [value]="unit.unitStatus"></app-status-badge></td>
+              <td>
+                <div class="actions-cell">
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="viewDetails(unit)">View</button>
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="openEdit(unit)">Edit</button>
+                  @if (unit.hasLeaseHistory && !unit.hasActiveLease && unit.unitStatus !== 'INACTIVE') {
+                    <button type="button" class="btn btn-ghost-danger btn-sm" (click)="deactivateUnit(unit)">
+                      Deactivate
+                    </button>
+                  } @else {
+                    <button
+                      type="button"
+                      class="btn btn-ghost-danger btn-sm"
+                      [disabled]="unit.hasLeaseHistory"
+                      [title]="unit.hasLeaseHistory ? 'Cannot hard-delete unit with lease history' : 'Delete rental unit'"
+                      (click)="promptDelete(unit)"
+                    >
+                      Delete
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+<app-modal-shell
+  [open]="formOpen"
+  [title]="editingUnit ? 'Edit Rental Unit' : 'Add Rental Unit'"
+  (close)="closeForm()"
+>
+  @if (modalError) {
+    <div class="inline-error" role="alert">{{ modalError }}</div>
+  }
+
+  <div class="inline-note">
+    Unit occupancy is synchronized automatically from active leases. Creating an active lease sets a unit to <strong>Occupied</strong>.
+  </div>
+
+  <form [formGroup]="unitForm" (ngSubmit)="submitForm()" novalidate>
+    <div class="form-grid">
+      <div class="form-field full-width">
+        <label for="unitProperty">Property <span class="req">*</span></label>
+        <select id="unitProperty" formControlName="propertyId" [class.is-invalid]="hasError('propertyId')">
+          <option [ngValue]="null" disabled>Select a property</option>
+          @for (p of properties; track p.propertyId) {
+            <option [ngValue]="p.propertyId" [disabled]="!p.active && editingUnit?.propertyId !== p.propertyId">
+              {{ p.propertyCode }} — {{ p.propertyName }}{{ !p.active ? ' (Inactive)' : '' }}
+            </option>
+          }
+        </select>
+        @if (hasError('propertyId')) {
+          <span class="field-error">Property selection is required.</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="unitNumber">Unit Number <span class="req">*</span></label>
+        <input id="unitNumber" type="text" formControlName="unitNumber" placeholder="e.g., A101" [class.is-invalid]="hasError('unitNumber')">
+        @if (hasError('unitNumber')) {
+          <span class="field-error">Unit number is required (max 30 chars).</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="unitStatus">Unit Status <span class="req">*</span></label>
+        <select id="unitStatus" formControlName="unitStatus">
+          @for (st of editableStatuses; track st) {
+            <option [value]="st">{{ st | titlecase }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="form-field">
+        <label for="floor">Floor <span class="req">*</span></label>
+        <input id="floor" type="number" formControlName="floor" [class.is-invalid]="hasError('floor')">
+        @if (hasError('floor')) {
+          <span class="field-error">Floor must be between -5 and 200.</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="bedrooms">Bedrooms <span class="req">*</span></label>
+        <input id="bedrooms" type="number" formControlName="bedrooms" min="0" [class.is-invalid]="hasError('bedrooms')">
+        @if (hasError('bedrooms')) {
+          <span class="field-error">Bedrooms must be 0 or higher.</span>
+        }
+      </div>
+
+      <div class="form-field full-width">
+        <label for="monthlyRent">Monthly Rent (INR) <span class="req">*</span></label>
+        <input id="monthlyRent" type="number" step="0.01" min="1" formControlName="monthlyRent" placeholder="e.g., 25000" [class.is-invalid]="hasError('monthlyRent')">
+        @if (hasError('monthlyRent')) {
+          <span class="field-error">Monthly rent must be greater than zero.</span>
+        }
+      </div>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="closeForm()" [disabled]="saving">Cancel</button>
+      <button type="submit" class="btn btn-primary" [disabled]="saving">
+        {{ saving ? 'Saving...' : (editingUnit ? 'Save Changes' : 'Create Unit') }}
+      </button>
+    </div>
+  </form>
+</app-modal-shell>
+
+<app-modal-shell
+  [open]="detailsOpen"
+  [title]="selectedUnit ? 'Unit ' + selectedUnit.unitNumber : 'Unit Details'"
+  (close)="detailsOpen = false"
+>
+  @if (selectedUnit) {
+    <div class="detail-grid">
+      <div class="detail-item">
+        <span class="detail-label">Unit Number</span>
+        <span class="detail-value">{{ selectedUnit.unitNumber }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Status</span>
+        <span class="detail-value"><app-status-badge [value]="selectedUnit.unitStatus"></app-status-badge></span>
+      </div>
+      <div class="detail-item full-width">
+        <span class="detail-label">Property</span>
+        <span class="detail-value">{{ selectedUnit.propertyName }} ({{ selectedUnit.propertyCode }})</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Floor</span>
+        <span class="detail-value tabular">{{ selectedUnit.floor }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Bedrooms</span>
+        <span class="detail-value tabular">{{ selectedUnit.bedrooms }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Monthly Rent</span>
+        <span class="detail-value tabular">{{ selectedUnit.monthlyRent | currency:'INR':'symbol':'1.2-2' }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Lease History</span>
+        <span class="detail-value">{{ selectedUnit.hasLeaseHistory ? (selectedUnit.hasActiveLease ? 'Active Lease (#' + selectedUnit.activeLeaseId + ')' : 'Past Leases Recorded') : 'None' }}</span>
+      </div>
+    </div>
+  }
+</app-modal-shell>
+
+<app-confirm-dialog
+  [open]="confirmOpen"
+  title="Delete Rental Unit"
+  [message]="'Permanently delete rental unit ' + (targetUnit?.unitNumber ?? '') + '? Units with lease or maintenance history cannot be deleted.'"
+  confirmLabel="Delete Unit"
+  [busy]="deleting"
+  (confirm)="confirmDelete()"
+  (cancel)="confirmOpen = false"
+></app-confirm-dialog>

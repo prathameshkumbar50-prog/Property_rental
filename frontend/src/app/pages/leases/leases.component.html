@@ -1,0 +1,260 @@
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Leases</h1>
+    <p class="page-subtitle">Manage rental agreements with backend-enforced overlapping lease protection.</p>
+  </div>
+  <button
+    type="button"
+    class="btn btn-primary"
+    (click)="openCreate()"
+    [disabled]="units.length === 0 || tenants.length === 0"
+  >
+    + Create Lease
+  </button>
+</div>
+
+<app-alert-banner [message]="successMessage" type="success" (dismiss)="successMessage = null"></app-alert-banner>
+<app-alert-banner [message]="errorMessage" type="error" (dismiss)="errorMessage = null"></app-alert-banner>
+
+<div class="card">
+  <div class="toolbar">
+    <select class="filter-select" aria-label="Filter by lease status" [(ngModel)]="statusFilter" (change)="loadLeases()">
+      <option value="">All Statuses</option>
+      @for (s of leaseStatuses; track s) {
+        <option [value]="s">{{ s | titlecase }}</option>
+      }
+    </select>
+
+    <select class="filter-select" aria-label="Filter by unit" [(ngModel)]="unitFilter" (change)="loadLeases()">
+      <option [ngValue]="null">All Rental Units</option>
+      @for (u of units; track u.unitId) {
+        <option [ngValue]="u.unitId">{{ u.propertyName }} — {{ u.unitNumber }}</option>
+      }
+    </select>
+
+    <label class="toggle-chip">
+      <input type="checkbox" [(ngModel)]="expiringOnly" (change)="loadLeases()">
+      <span>Expiring within 60 days</span>
+    </label>
+
+    <span class="toolbar-count tabular">{{ leases.length }} leases</span>
+  </div>
+
+  @if (loading) {
+    <app-loading-state label="Loading leases..."></app-loading-state>
+  } @else if (leases.length === 0) {
+    <app-empty-state
+      title="No leases found"
+      message="Create a lease linking a tenant to a rental unit."
+    ></app-empty-state>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">ID</th>
+            <th scope="col">Unit / Property</th>
+            <th scope="col">Tenant</th>
+            <th scope="col">Term</th>
+            <th scope="col" class="text-right">Monthly Rent</th>
+            <th scope="col" class="text-right">Deposit</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (lease of leases; track lease.leaseId) {
+            <tr>
+              <td class="tabular"><span class="code-pill">#{{ lease.leaseId }}</span></td>
+              <td>
+                <div class="cell-primary">{{ lease.unitNumber }}</div>
+                <div class="cell-secondary">{{ lease.propertyName }}</div>
+              </td>
+              <td>
+                <div class="cell-primary">{{ lease.tenantName }}</div>
+                <div class="cell-secondary">{{ lease.tenantCode }}</div>
+              </td>
+              <td class="tabular">
+                <div>{{ lease.startDate | date:'mediumDate' }}</div>
+                <div class="cell-secondary">to {{ lease.endDate | date:'mediumDate' }}</div>
+              </td>
+              <td class="text-right tabular">{{ lease.monthlyRent | currency:'INR':'symbol':'1.0-0' }}</td>
+              <td class="text-right tabular">{{ lease.depositAmount | currency:'INR':'symbol':'1.0-0' }}</td>
+              <td><app-status-badge [value]="lease.leaseStatus"></app-status-badge></td>
+              <td>
+                <div class="actions-cell">
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="viewDetails(lease)">View</button>
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="openEdit(lease)">Edit</button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost-danger btn-sm"
+                    [disabled]="lease.leaseStatus !== 'ACTIVE'"
+                    [title]="lease.leaseStatus !== 'ACTIVE' ? 'Only active leases can be cancelled' : 'Cancel lease and release unit'"
+                    (click)="promptCancel(lease)"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>
+
+<app-modal-shell
+  [open]="formOpen"
+  [title]="editingLease ? 'Edit Lease #' + editingLease.leaseId : 'Create Lease'"
+  (close)="closeForm()"
+>
+  @if (modalError) {
+    <div class="inline-error" role="alert">{{ modalError }}</div>
+  }
+
+  @if (!modalError && potentialOverlapWarning) {
+    <div class="inline-warn" role="status">{{ potentialOverlapWarning }}</div>
+  }
+
+  <form [formGroup]="leaseForm" (ngSubmit)="submitForm()" novalidate>
+    <div class="form-grid">
+      <div class="form-field full-width">
+        <label for="leaseTenant">Tenant <span class="req">*</span></label>
+        <select id="leaseTenant" formControlName="tenantId" [class.is-invalid]="hasError('tenantId')">
+          <option [ngValue]="null" disabled>Select a tenant</option>
+          @for (t of tenants; track t.tenantId) {
+            <option [ngValue]="t.tenantId">{{ t.tenantCode }} — {{ t.fullName }} ({{ t.email }})</option>
+          }
+        </select>
+        @if (hasError('tenantId')) {
+          <span class="field-error">Tenant selection is required.</span>
+        }
+      </div>
+
+      <div class="form-field full-width">
+        <label for="leaseUnit">Rental Unit <span class="req">*</span></label>
+        <select id="leaseUnit" formControlName="unitId" (change)="onUnitSelected()" [class.is-invalid]="hasError('unitId')">
+          <option [ngValue]="null" disabled>Select a rental unit</option>
+          @for (u of units; track u.unitId) {
+            <option [ngValue]="u.unitId">
+              {{ u.propertyName }} — Unit {{ u.unitNumber }} ({{ u.unitStatus | titlecase }})
+            </option>
+          }
+        </select>
+        @if (hasError('unitId')) {
+          <span class="field-error">Rental unit selection is required.</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="startDate">Start Date <span class="req">*</span></label>
+        <input id="startDate" type="date" formControlName="startDate" [class.is-invalid]="hasError('startDate')">
+        @if (hasError('startDate')) {
+          <span class="field-error">Start date is required.</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="endDate">End Date <span class="req">*</span></label>
+        <input
+          id="endDate"
+          type="date"
+          formControlName="endDate"
+          [class.is-invalid]="hasError('endDate') || leaseForm.hasError('dateRangeInvalid')"
+        >
+        @if (leaseForm.hasError('dateRangeInvalid')) {
+          <span class="field-error">End date cannot be before start date.</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="leaseRent">Monthly Rent (INR) <span class="req">*</span></label>
+        <input id="leaseRent" type="number" step="0.01" min="1" formControlName="monthlyRent" [class.is-invalid]="hasError('monthlyRent')">
+        @if (hasError('monthlyRent')) {
+          <span class="field-error">Monthly rent must be greater than zero.</span>
+        }
+      </div>
+
+      <div class="form-field">
+        <label for="depositAmount">Deposit Amount (INR) <span class="req">*</span></label>
+        <input id="depositAmount" type="number" step="0.01" min="0" formControlName="depositAmount" [class.is-invalid]="hasError('depositAmount')">
+        @if (hasError('depositAmount')) {
+          <span class="field-error">Deposit amount cannot be negative.</span>
+        }
+      </div>
+
+      <div class="form-field full-width">
+        <label for="leaseStatus">Lease Status <span class="req">*</span></label>
+        <select id="leaseStatus" formControlName="leaseStatus">
+          @for (st of editableStatuses; track st) {
+            <option [value]="st">{{ st | titlecase }}</option>
+          }
+        </select>
+        <span class="field-hint">
+          Overlapping active leases for the same unit are rejected by the server (HTTP 409 Conflict).
+        </span>
+      </div>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="closeForm()" [disabled]="saving">Cancel</button>
+      <button type="submit" class="btn btn-primary" [disabled]="saving">
+        {{ saving ? 'Saving...' : (editingLease ? 'Save Changes' : 'Create Lease') }}
+      </button>
+    </div>
+  </form>
+</app-modal-shell>
+
+<app-modal-shell
+  [open]="detailsOpen"
+  [title]="selectedLease ? 'Lease #' + selectedLease.leaseId : 'Lease Details'"
+  (close)="detailsOpen = false"
+>
+  @if (selectedLease) {
+    <div class="detail-grid">
+      <div class="detail-item">
+        <span class="detail-label">Lease Status</span>
+        <span class="detail-value"><app-status-badge [value]="selectedLease.leaseStatus"></app-status-badge></span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Lease ID</span>
+        <span class="detail-value tabular">#{{ selectedLease.leaseId }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Tenant</span>
+        <span class="detail-value">{{ selectedLease.tenantName }} ({{ selectedLease.tenantCode }})</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Rental Unit</span>
+        <span class="detail-value">{{ selectedLease.unitNumber }} — {{ selectedLease.propertyName }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Start Date</span>
+        <span class="detail-value tabular">{{ selectedLease.startDate | date:'mediumDate' }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">End Date</span>
+        <span class="detail-value tabular">{{ selectedLease.endDate | date:'mediumDate' }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Monthly Rent</span>
+        <span class="detail-value tabular">{{ selectedLease.monthlyRent | currency:'INR':'symbol':'1.2-2' }}</span>
+      </div>
+      <div class="detail-item">
+        <span class="detail-label">Deposit Amount</span>
+        <span class="detail-value tabular">{{ selectedLease.depositAmount | currency:'INR':'symbol':'1.2-2' }}</span>
+      </div>
+    </div>
+  }
+</app-modal-shell>
+
+<app-confirm-dialog
+  [open]="confirmOpen"
+  title="Cancel Active Lease"
+  [message]="'Cancel Lease #' + (targetLease?.leaseId ?? '') + ' for Unit ' + (targetLease?.unitNumber ?? '') + '? History will be retained and the unit will become Vacant if no other active lease exists.'"
+  confirmLabel="Cancel Lease"
+  [busy]="cancelling"
+  (confirm)="confirmCancel()"
+  (cancel)="confirmOpen = false"
+></app-confirm-dialog>
